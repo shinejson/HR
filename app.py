@@ -2034,31 +2034,75 @@ def login():
     return issue_session(user, mfa_used=mfa_is_active(user))
 
 
+@app.get("/api/v1/auth/registration-options")
+def registration_options():
+    """Return active departments and designations for employee self-registration."""
+    departments = [
+        {"id": d.id, "name": d.name, "code": d.code}
+        for d in Department.query.filter(
+            (Department.status == "active") | (Department.status.is_(None))
+        ).order_by(Department.name).all()
+    ]
+    designations = [
+        {"id": d.id, "title": d.title, "department_id": d.department_id}
+        for d in Designation.query.order_by(Designation.title).all()
+    ]
+    return jsonify({
+        "data": {
+            "departments": departments,
+            "designations": designations,
+        }
+    })
+
+
 @app.post("/api/v1/auth/register")
 def register():
     """Public self-registration for employees not yet in the system.
 
-    Collects basic required fields (first name, last name, email), auto-generates
-    a secure temporary password, creates the employee record & linked portal account
-    (with must_change_password=True), and dispatches the temporary login credentials
-    to the employee's email address so they can sign in from their inbox.
+    Collects required fields (first name, last name, email, department),
+    and optional fields (designation, phone), auto-generates a secure
+    temporary password, creates the employee record & linked portal account
+    (with must_change_password=True), and dispatches the temporary login
+    credentials to the employee's email address.
     """
     data = request.get_json(silent=True) or {}
     first_name = (data.get("first_name") or "").strip()
     last_name = (data.get("last_name") or "").strip()
     email = (data.get("email") or "").strip().lower()
+    department_id = data.get("department_id")
+    designation_id = data.get("designation_id")
     phone = (data.get("phone") or "").strip() or None
 
     if not first_name or not last_name:
         return error("First name and last name are required", 422)
     if not email or "@" not in email or "." not in email.rsplit("@", 1)[-1]:
         return error("Enter a valid email address", 422)
+    if not department_id:
+        return error("Department is required", 422)
+
+    try:
+        dept_id_int = int(department_id)
+        dept = Department.query.filter_by(id=dept_id_int).first()
+        if not dept:
+            return error("Selected department does not exist", 422)
+    except (TypeError, ValueError):
+        return error("Invalid department selected", 422)
+
+    desig = None
+    if designation_id:
+        try:
+            desig_id_int = int(designation_id)
+            desig = Designation.query.filter_by(id=desig_id_int).first()
+        except (TypeError, ValueError):
+            desig = None
 
     already = (
         Employee.query.filter(
             func.lower(Employee.email) == email, Employee.deleted_at.is_(None)
         ).first()
-        or User.query.filter(func.lower(User.email) == email).first()
+        or User.query.filter(
+            func.lower(User.email) == email, User.deleted_at.is_(None)
+        ).first()
     )
     if already:
         return error("An account with this email address already exists. Please sign in instead.", 409)
@@ -2076,34 +2120,87 @@ def register():
 
     mail_res = {"ok": False, "status": "pending"}
     try:
-        emp = Employee(
-            employee_no=next_employee_no(),
-            first_name=first_name,
-            last_name=last_name,
-            email=email,
-            phone=phone,
-            status="active",
-            contract_type="permanent",
-            staff_category="General / Junior Staff",
-            work_location="Office",
-            nationality="Ghanaian",
-            company_id=comp.id if comp else 1,
-            hire_date=date.today(),
-        )
-        db.session.add(emp)
+        # Check for an existing soft-deleted employee record to reactivate
+        existing_emp = Employee.query.filter(
+            func.lower(Employee.email) == email, Employee.deleted_at.isnot(None)
+        ).first()
+
+        if existing_emp:
+            emp = existing_emp
+            emp.first_name = first_name
+            emp.last_name = last_name
+            emp.email = email
+            emp.phone = phone
+            emp.department_id = dept.id
+            emp.designation_id = desig.id if desig else None
+            emp.status = "active"
+            emp.deleted_at = None
+            emp.hire_date = date.today()
+            emp.contract_type = "permanent"
+            emp.staff_category = "General / Junior Staff"
+            emp.work_location = "Office"
+            emp.nationality = "Ghanaian"
+            if not emp.company_id:
+                emp.company_id = comp.id if comp else 1
+        else:
+            emp = Employee(
+                employee_no=next_employee_no(),
+                first_name=first_name,
+                last_name=last_name,
+                email=email,
+                phone=phone,
+                department_id=dept.id,
+                designation_id=desig.id if desig else None,
+                status="active",
+                contract_type="permanent",
+                staff_category="General / Junior Staff",
+                work_location="Office",
+                nationality="Ghanaian",
+                company_id=comp.id if comp else 1,
+                hire_date=date.today(),
+            )
+            db.session.add(emp)
         db.session.flush()
 
-        username = generate_unique_username(emp=emp, email=email)
-        user = User(
-            username=username,
-            email=email,
-            password_hash=generate_password_hash(plain_password),
-            employee_id=emp.id,
-            role_id=emp_role.id,
-            status="active",
-            must_change_password=True,
-        )
-        db.session.add(user)
+        # Check for an existing user (e.g. previously soft-deleted) linked to this email or employee
+        existing_user = User.query.filter(
+            or_(
+                func.lower(User.email) == email,
+                User.employee_id == emp.id,
+            )
+        ).first()
+
+        if existing_user:
+            user = existing_user
+            user.deleted_at = None
+            user.status = "active"
+            user.email = email
+            user.employee_id = emp.id
+            user.role_id = emp_role.id
+            user.password_hash = generate_password_hash(plain_password)
+            user.must_change_password = True
+            user.mfa_enabled = False
+            user.mfa_secret = None
+            user.mfa_recovery_codes = None
+            user.mfa_confirmed_at = None
+            user.token = None
+            user.token_expires_at = None
+            user.failed_attempts = 0
+            user.locked_until = None
+            if not user.username:
+                user.username = generate_unique_username(emp=emp, email=email, exclude_user_id=user.id)
+        else:
+            username = generate_unique_username(emp=emp, email=email)
+            user = User(
+                username=username,
+                email=email,
+                password_hash=generate_password_hash(plain_password),
+                employee_id=emp.id,
+                role_id=emp_role.id,
+                status="active",
+                must_change_password=True,
+            )
+            db.session.add(user)
         db.session.flush()
 
         # Initialize onboarding contract, leave balances & appointment letter
@@ -2111,11 +2208,11 @@ def register():
             provision_employee_onboarding(
                 emp,
                 data={
-                    "username": username,
+                    "username": user.username,
                     "password": plain_password,
                     "must_change_password": True,
                 },
-                reset_existing=False,
+                reset_existing=True,
                 send_email_flag=False,
             )
         except Exception as prov_err:
@@ -2124,6 +2221,8 @@ def register():
         # Send welcome email containing generated credentials
         portal_link = public_app_link("/")
         subject = f"Welcome to {company_legal} — Your Portal Login Credentials"
+        dept_name = dept.name
+        desig_title = desig.title if desig else "Staff Member"
         body_text = (
             f"Dear {emp.full_name},\n\n"
             f"Welcome to {company_legal}! Your employee self-service account has been created successfully.\n\n"
@@ -2132,7 +2231,9 @@ def register():
             f"  • Username: {user.username}\n"
             f"  • Registered Email: {user.email}\n"
             f"  • Employee ID: {emp.employee_no}\n"
-            f"  • Temporary Password: {plain_password}\n\n"
+            f"  • Department: {dept_name}\n"
+            + (f"  • Designation: {desig_title}\n" if desig else "")
+            + f"  • Temporary Password: {plain_password}\n\n"
             f"Note: You can sign in using your Username ({user.username}), Registered Email ({user.email}), "
             f"or Employee ID ({emp.employee_no}).\n\n"
             f"For security, you will be prompted to choose a new private password upon your first sign-in."
@@ -2140,14 +2241,19 @@ def register():
         meta_rows = [
             ("Employee Name", emp.full_name),
             ("Employee ID", emp.employee_no),
+            ("Department", dept_name),
+        ]
+        if desig:
+            meta_rows.append(("Designation", desig_title))
+        meta_rows.extend([
             ("Username", user.username),
             ("Registered Email", user.email),
             ("Temporary Password", plain_password),
             ("Portal Sign-In URL", portal_link),
-        ]
+        ])
         html_doc = messaging.html_email(
             f"Welcome aboard, {emp.first_name}!",
-            f"Your employee self-service account at {company_legal} is ready. Use your temporary password below to sign in to the portal.",
+            f"Your employee self-service account at {company_legal} ({dept_name}) is ready. Use your temporary password below to sign in to the portal.",
             link=portal_link,
             meta_rows=meta_rows,
             badge="Employee Registration",
@@ -2179,6 +2285,8 @@ def register():
     audit(None, "employee_self_register", "employees", emp.id, new={
         "employee_no": emp.employee_no,
         "email": email,
+        "department_id": dept.id,
+        "designation_id": desig.id if desig else None,
         "email_delivery": mail_res.get("status") if mail_res else None,
     })
 
@@ -2188,6 +2296,8 @@ def register():
             "email": email,
             "username": user.username,
             "employee_no": emp.employee_no,
+            "department": dept.name,
+            "designation": desig.title if desig else None,
             "email_sent": bool(mail_res.get("ok")),
             "message": f"Your account has been created successfully. We have generated a temporary password and sent your login details to {email}. Please check your inbox (and spam folder) to sign in.",
         }
@@ -2884,14 +2994,14 @@ def admin_conflict(model, fields, obj=None):
     if model is User:
         email = (fields.get("email") or "").strip() if isinstance(fields.get("email"), str) else fields.get("email")
         if email:
-            q = User.query.filter(func.lower(User.email) == str(email).strip().lower())
+            q = User.query.filter(func.lower(User.email) == str(email).strip().lower(), User.deleted_at.is_(None))
             if obj:
                 q = q.filter(User.id != obj.id)
             if q.first():
                 return "That email address is already used by another account"
         username = fields.get("username")
         if username:
-            q = User.query.filter(func.lower(User.username) == str(username).strip().lower())
+            q = User.query.filter(func.lower(User.username) == str(username).strip().lower(), User.deleted_at.is_(None))
             if obj:
                 q = q.filter(User.id != obj.id)
             if q.first():
@@ -2902,6 +3012,14 @@ def admin_conflict(model, fields, obj=None):
                 q = q.filter(User.id != obj.id)
             if q.first():
                 return "That employee is already linked to another login"
+    if model is Employee:
+        email = (fields.get("email") or "").strip() if isinstance(fields.get("email"), str) else fields.get("email")
+        if email:
+            q = Employee.query.filter(func.lower(Employee.email) == str(email).strip().lower(), Employee.deleted_at.is_(None))
+            if obj:
+                q = q.filter(Employee.id != obj.id)
+            if q.first():
+                return "An active employee with that email address already exists"
     if model is Role:
         for attr, msg in (("name", "A role with that name already exists"),
                           ("slug", "A role with that slug already exists")):
@@ -3054,7 +3172,36 @@ def _create(resource, model):
             fields["hod_id"] = fields["manager_id"]
     if hasattr(model, "created_by"):
         fields["created_by"] = request.user.id
-    obj = model(**fields)
+    obj = None
+    if model is Employee:
+        emp_email = (fields.get("email") or "").strip().lower()
+        if emp_email:
+            del_emp = Employee.query.filter(
+                func.lower(Employee.email) == emp_email, Employee.deleted_at.isnot(None)
+            ).first()
+            if del_emp:
+                for k, v in fields.items():
+                    setattr(del_emp, k, v)
+                del_emp.deleted_at = None
+                del_emp.status = fields.get("status") or "active"
+                if not del_emp.company_id:
+                    del_emp.company_id = 1
+                obj = del_emp
+    elif model is User:
+        user_email = (fields.get("email") or "").strip().lower()
+        if user_email:
+            del_user = User.query.filter(
+                func.lower(User.email) == user_email, User.deleted_at.isnot(None)
+            ).first()
+            if del_user:
+                for k, v in fields.items():
+                    setattr(del_user, k, v)
+                del_user.deleted_at = None
+                del_user.status = fields.get("status") or "active"
+                obj = del_user
+    if obj is None:
+        obj = model(**fields)
+        db.session.add(obj)
     if model is PayrollRun:
         obj.prepared_by = request.user.id
     self_only = not can_write(request.user, resource) and can_self_write(request.user, resource)
@@ -3350,6 +3497,9 @@ def delete_resource(resource, rid):
             ).count()
             if remaining == 0:
                 return error("At least one active Super Admin account must remain", 409)
+        obj.status = "inactive"
+        obj.token = None
+        obj.token_expires_at = None
     if model is Role:
         if obj.is_system:
             return error("System roles cannot be deleted", 409)
@@ -3367,8 +3517,14 @@ def delete_resource(resource, rid):
         Department.query.filter_by(assistant_head_id=obj.id).update({Department.assistant_head_id: None})
         DepartmentHead.query.filter_by(employee_id=obj.id).delete()
         Employee.query.filter_by(manager_id=obj.id).update({Employee.manager_id: None})
-        lu = User.query.filter_by(employee_id=obj.id).first()
-        if lu:
+        emp_email = (obj.email or "").strip().lower()
+        linked_users = User.query.filter(
+            or_(
+                User.employee_id == obj.id,
+                func.lower(User.email) == emp_email
+            ) if emp_email else (User.employee_id == obj.id)
+        ).all()
+        for lu in linked_users:
             lu.status = "inactive"
             lu.token = None
             lu.token_expires_at = None
@@ -8050,16 +8206,33 @@ def hire_candidate(aid):
     if not app_obj:
         return error("Not found", 404)
     cand = app_obj.candidate
-    existing = Employee.query.filter_by(email=cand.email).first()
+    cand_email = (cand.email or "").strip().lower()
+    existing = Employee.query.filter(func.lower(Employee.email) == cand_email, Employee.deleted_at.is_(None)).first()
     if existing:
         return error("An employee with this email already exists", 409)
-    emp = Employee(
-        employee_no=next_employee_no(), first_name=cand.first_name, last_name=cand.last_name,
-        email=cand.email, phone=cand.phone, hire_date=date.today(), status="active",
-        department_id=app_obj.job_posting.department_id, contract_type="permanent",
-        company_id=1, basic_salary=0, city="Accra",
-    )
-    db.session.add(emp)
+    del_emp = Employee.query.filter(func.lower(Employee.email) == cand_email, Employee.deleted_at.isnot(None)).first()
+    if del_emp:
+        emp = del_emp
+        emp.first_name = cand.first_name
+        emp.last_name = cand.last_name
+        emp.email = cand.email
+        emp.phone = cand.phone
+        emp.hire_date = date.today()
+        emp.status = "active"
+        emp.deleted_at = None
+        emp.department_id = app_obj.job_posting.department_id
+        emp.contract_type = "permanent"
+        emp.company_id = 1
+        emp.basic_salary = 0
+        emp.city = "Accra"
+    else:
+        emp = Employee(
+            employee_no=next_employee_no(), first_name=cand.first_name, last_name=cand.last_name,
+            email=cand.email, phone=cand.phone, hire_date=date.today(), status="active",
+            department_id=app_obj.job_posting.department_id, contract_type="permanent",
+            company_id=1, basic_salary=0, city="Accra",
+        )
+        db.session.add(emp)
     db.session.flush()
     app_obj.stage = "hired"
     app_obj.job_posting.status = "filled" if app_obj.job_posting.vacancies <= 1 else app_obj.job_posting.status
@@ -8488,9 +8661,17 @@ def bulk_action():
                 if request.user.employee_id == emp.id:
                     continue
                 Department.query.filter_by(head_id=emp.id).update({Department.head_id: None})
+                Department.query.filter_by(assistant_head_id=emp.id).update({Department.assistant_head_id: None})
+                DepartmentHead.query.filter_by(employee_id=emp.id).delete()
                 Employee.query.filter_by(manager_id=emp.id).update({Employee.manager_id: None})
-                lu = User.query.filter_by(employee_id=emp.id).first()
-                if lu:
+                emp_email = (emp.email or "").strip().lower()
+                linked_users = User.query.filter(
+                    or_(
+                        User.employee_id == emp.id,
+                        func.lower(User.email) == emp_email
+                    ) if emp_email else (User.employee_id == emp.id)
+                ).all()
+                for lu in linked_users:
                     lu.status = "inactive"
                     lu.token = None
                     lu.token_expires_at = None

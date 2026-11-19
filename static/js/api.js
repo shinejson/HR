@@ -61,10 +61,21 @@ const API = (() => {
       if (body.data && body.data.token) setToken(body.data.token);
       return body.data;
     },
-    async register(first_name, last_name, email, phone) {
+    async getRegistrationOptions() {
+      const body = await request("/auth/registration-options");
+      return body.data || { departments: [], designations: [] };
+    },
+    async register(first_name, last_name, email, department_id, designation_id, phone) {
       const body = await request("/auth/register", {
         method: "POST",
-        body: JSON.stringify({ first_name, last_name, email, phone }),
+        body: JSON.stringify({
+          first_name,
+          last_name,
+          email,
+          department_id,
+          designation_id,
+          phone,
+        }),
       });
       return body.data;
     },

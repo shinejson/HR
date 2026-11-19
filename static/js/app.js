@@ -836,6 +836,8 @@ function bindLogin() {
   const regForm = document.getElementById("register-form");
   const regError = document.getElementById("register-error");
   const regCancel = document.getElementById("reg-cancel");
+  const regDept = document.getElementById("reg-department");
+  const regDesig = document.getElementById("reg-designation");
   const regSuccess = document.getElementById("register-success");
   const regSuccessEmail = document.getElementById("register-success-email");
   const regSuccessSignin = document.getElementById("reg-success-signin");
@@ -968,6 +970,122 @@ function bindLogin() {
   };
 
   /* ============================================================ self-register */
+  let regOptions = null;
+  async function loadRegistrationOptions() {
+    if (regOptions && regOptions.departments && regOptions.departments.length) {
+      populateDepartmentSelect();
+      updateDesignationSelect();
+      return regOptions;
+    }
+    try {
+      const data = await API.getRegistrationOptions();
+      regOptions = data || { departments: [], designations: [] };
+      populateDepartmentSelect();
+      updateDesignationSelect();
+      return regOptions;
+    } catch (err) {
+      console.warn("Could not load registration options:", err);
+      return { departments: [], designations: [] };
+    }
+  }
+
+  function populateDepartmentSelect() {
+    if (!regDept) return;
+    const currentVal = regDept.value;
+    regDept.innerHTML = '<option value="">-- Select department (Required) --</option>';
+    if (regOptions && regOptions.departments) {
+      regOptions.departments.forEach((d) => {
+        const opt = document.createElement("option");
+        opt.value = d.id;
+        opt.textContent = d.name;
+        regDept.appendChild(opt);
+      });
+    }
+    if (currentVal) regDept.value = currentVal;
+    updateDesignationSelect();
+  }
+
+  function updateDesignationSelect() {
+    if (!regDesig) return;
+    const selectedDeptId = regDept && regDept.value ? parseInt(regDept.value, 10) : null;
+    const currentVal = regDesig.value;
+    regDesig.innerHTML = '<option value="">-- Select designation (Optional) --</option>';
+
+    const all = (regOptions && Array.isArray(regOptions.designations)) ? regOptions.designations : [];
+    if (!all.length) return;
+
+    if (selectedDeptId) {
+      const deptMatches = all.filter((dg) => dg.department_id === selectedDeptId);
+      const otherMatches = all.filter((dg) => dg.department_id !== selectedDeptId);
+
+      if (deptMatches.length > 0) {
+        const grpDept = document.createElement("optgroup");
+        grpDept.label = "Roles in Selected Department";
+        deptMatches.forEach((dg) => {
+          const opt = document.createElement("option");
+          opt.value = dg.id;
+          opt.textContent = dg.title;
+          grpDept.appendChild(opt);
+        });
+        regDesig.appendChild(grpDept);
+
+        if (otherMatches.length > 0) {
+          const grpOther = document.createElement("optgroup");
+          grpOther.label = "All Other Roles (Optional)";
+          otherMatches.forEach((dg) => {
+            const opt = document.createElement("option");
+            opt.value = dg.id;
+            opt.textContent = dg.title;
+            grpOther.appendChild(opt);
+          });
+          regDesig.appendChild(grpOther);
+        }
+      } else {
+        // No specific roles assigned to this department; show all designations so dropdown is never empty
+        all.forEach((dg) => {
+          const opt = document.createElement("option");
+          opt.value = dg.id;
+          opt.textContent = dg.title;
+          regDesig.appendChild(opt);
+        });
+      }
+    } else {
+      // No department selected yet; show all available designations
+      all.forEach((dg) => {
+        const opt = document.createElement("option");
+        opt.value = dg.id;
+        opt.textContent = dg.title;
+        regDesig.appendChild(opt);
+      });
+    }
+
+    if (currentVal) {
+      const exists = Array.from(regDesig.options).some((o) => String(o.value) === String(currentVal));
+      if (exists) regDesig.value = currentVal;
+    }
+  }
+
+  if (regDept) {
+    regDept.onchange = () => updateDesignationSelect();
+  }
+  if (regDesig) {
+    regDesig.onchange = () => {
+      // If user selected a designation first before picking department, auto-suggest the department
+      if (regDept && !regDept.value && regDesig.value && regOptions && regOptions.designations) {
+        const chosen = regOptions.designations.find((dg) => String(dg.id) === String(regDesig.value));
+        if (chosen && chosen.department_id) {
+          regDept.value = String(chosen.department_id);
+          updateDesignationSelect();
+        }
+      }
+    };
+  }
+
+  // Pre-load registration options early so the dropdowns are ready instantly
+  if (regDept || regDesig) {
+    loadRegistrationOptions();
+  }
+
   const openRegister = (e) => {
     if (e && e.preventDefault) e.preventDefault();
     errorBox.classList.add("hidden");
@@ -976,6 +1094,7 @@ function bindLogin() {
     if (regSuccess) regSuccess.classList.add("hidden");
     if (regForm) regForm.classList.remove("hidden");
     if (regError) regError.classList.add("hidden");
+    loadRegistrationOptions();
     setTimeout(() => {
       const el = document.getElementById("reg-first-name");
       if (el) el.focus();
@@ -987,6 +1106,8 @@ function bindLogin() {
     if (regForm) regForm.classList.add("hidden");
     if (regSuccess) regSuccess.classList.add("hidden");
     if (regError) regError.classList.add("hidden");
+    if (regDept) regDept.value = "";
+    if (regDesig) regDesig.value = "";
     form.classList.remove("hidden");
     if (demoList) demoList.classList.remove("hidden");
     const pw = document.getElementById("login-password");
@@ -1005,6 +1126,8 @@ function bindLogin() {
     const fn = (document.getElementById("reg-first-name")?.value || "").trim();
     const ln = (document.getElementById("reg-last-name")?.value || "").trim();
     const em = (document.getElementById("reg-email")?.value || "").trim();
+    const deptId = regDept ? regDept.value : "";
+    const desigId = regDesig ? regDesig.value : "";
 
     if (!fn || !ln) {
       if (regError) {
@@ -1020,13 +1143,21 @@ function bindLogin() {
       }
       return;
     }
+    if (!deptId) {
+      if (regError) {
+        regError.textContent = "Please select your department.";
+        regError.classList.remove("hidden");
+      }
+      if (regDept) regDept.focus();
+      return;
+    }
 
     if (regSubmit) {
       regSubmit.disabled = true;
       regSubmit.textContent = "Registering & sending email…";
     }
     try {
-      const data = await API.register(fn, ln, em);
+      const data = await API.register(fn, ln, em, deptId, desigId || null);
       if (regForm) regForm.classList.add("hidden");
       if (regSuccessEmail) regSuccessEmail.textContent = em;
       if (regSuccess) regSuccess.classList.remove("hidden");
