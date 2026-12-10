@@ -3208,3 +3208,31 @@ html[data-dt-density="compact"] .avatar-sm { width: 25px; height: 25px; font-siz
   color: var(--muted-2);
   line-height: 1.4;
 }
+
+/* Birthday wishes */
+.birthday-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:240px;padding:34px 42px;margin-bottom:20px;border:1px solid #eadcc8;border-radius:18px;background:linear-gradient(112deg,#fff7ec 0%,#f7ece9 52%,#f1e9f6 100%);}
+.birthday-hero.is-today{background:linear-gradient(112deg,#fff3d6 0%,#fce7e7 52%,#eee7fc 100%);}
+.birthday-hero-copy{position:relative;z-index:1;max-width:650px;}
+.birthday-hero-kicker{font-size:10px;font-weight:700;letter-spacing:.15em;color:#a56143;margin-bottom:12px;}
+.birthday-hero h1{font-family:Fraunces,Georgia,serif;font-size:clamp(30px,4vw,44px);line-height:1.1;margin:0 0 10px;color:#3e302c;}
+.birthday-hero p{max-width:590px;color:#75645e;font-size:14px;line-height:1.65;margin:0;}
+.birthday-hero-pill{display:inline-flex;align-items:center;gap:7px;margin-top:17px;padding:8px 12px;border-radius:99px;background:rgba(255,255,255,.7);color:#9a503e;font-size:12px;font-weight:600;}
+.birthday-hero-art{position:relative;width:205px;height:180px;flex:0 0 205px;display:flex;align-items:center;justify-content:center;margin-right:24px;}
+.birthday-cake{position:relative;z-index:2;width:104px;height:104px;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.58);font-size:58px;box-shadow:0 10px 35px rgba(116,78,81,.12);}
+.birthday-orbit{position:absolute;border:1px solid rgba(169,115,92,.25);border-radius:50%;}
+.orbit-one{width:156px;height:156px}.orbit-two{width:194px;height:194px;border-style:dashed;}
+.birthday-confetti{position:absolute;color:#bb7753;font-size:24px}.confetti-one{top:14px;right:14px}.confetti-two{bottom:19px;left:5px;color:#9275ac}.confetti-three{top:30px;left:19px;color:#d3a544;}
+.birthday-content-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:18px;align-items:start;}
+.birthday-section .card-head{padding:16px 18px}.birthday-count{display:inline-grid;place-items:center;min-width:27px;height:27px;padding:0 7px;border-radius:99px;background:var(--paper-2,#f4f1eb);color:var(--muted);font-size:11px;font-weight:700;}
+.birthday-wish-list,.birthday-people-list{padding:8px 18px 18px!important;}
+.birthday-wish-note{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);}.birthday-wish-note:last-child{border-bottom:0;}
+.birthday-wish-avatar,.birthday-person-avatar{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;border-radius:50%;background:#e8f0ea;color:#397365;font-weight:700;font-size:13px;}
+.birthday-wish-note-content{min-width:0;flex:1}.birthday-wish-note-content b{font-size:12px}.birthday-wish-note-content p{margin:6px 0 0;color:var(--muted);font-size:13px;line-height:1.55;overflow-wrap:anywhere;}
+.birthday-empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:25px 12px;color:var(--muted);}.birthday-empty>span{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;background:var(--paper-2,#f4f1eb);color:#a66b55;margin-bottom:10px}.birthday-empty b{font-size:13px;color:var(--ink)}.birthday-empty p{font-size:12px;line-height:1.5;max-width:290px;margin:6px 0 0;}
+.birthday-person-card{padding:13px 0;border-bottom:1px solid var(--line)}.birthday-person-card:last-child{border-bottom:0;}
+.birthday-person-main{display:flex;align-items:center;gap:10px}.birthday-person-avatar{background:#f1e9f4;color:#806492;}.birthday-person-info{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}.birthday-person-info>b{font-size:12px;color:var(--ink)}.birthday-person-info>span{font-size:11px;color:var(--muted)}
+.birthday-date{text-align:right;display:flex;flex-direction:column;gap:4px;}.birthday-date b{font-size:12px;color:var(--ink)}.birthday-date span{font-size:10px;color:var(--muted)}
+.birthday-today-chip{display:inline-block;vertical-align:1px;margin-left:4px;padding:2px 6px;border-radius:99px;background:#fff0d9;color:#a36b16;font-size:9px;letter-spacing:.03em;text-transform:uppercase;}
+.birthday-send-row{display:flex;align-items:flex-end;gap:8px;margin:11px 0 0 48px}.birthday-message-input{min-height:38px;resize:vertical;flex:1;font-size:12px;padding:9px 10px}.birthday-send-btn{height:36px;white-space:nowrap;font-size:11px;padding:0 10px;}
+@media(max-width:850px){.birthday-content-grid{grid-template-columns:1fr}.birthday-hero{padding:28px 26px}.birthday-hero-art{margin-right:0;transform:scale(.86)}}
+@media(max-width:560px){.birthday-hero{min-height:0;padding:24px 20px}.birthday-hero-art{position:absolute;right:-45px;bottom:-48px;opacity:.22;transform:scale(.85)}.birthday-hero-copy{max-width:none}.birthday-send-row{margin-left:0;flex-wrap:wrap}.birthday-send-btn{margin-left:auto}.birthday-content-grid{gap:14px}}

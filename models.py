@@ -945,6 +945,20 @@ class EventRsvp(db.Model, TimestampMixin):
     __table_args__ = (db.UniqueConstraint("event_id", "employee_id", name="uq_event_rsvp"),)
 
 
+class BirthdayWish(db.Model, TimestampMixin):
+    """A short in-app birthday message from one employee to another."""
+    __tablename__ = "birthday_wishes"
+    id = db.Column(db.Integer, primary_key=True)
+    recipient_employee_id = db.Column(db.Integer, db.ForeignKey("employees.id"), nullable=False, index=True)
+    sender_employee_id = db.Column(db.Integer, db.ForeignKey("employees.id"), nullable=False, index=True)
+    sender_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    message = db.Column(db.String(300), nullable=False)
+
+    recipient = db.relationship("Employee", foreign_keys=[recipient_employee_id])
+    sender = db.relationship("Employee", foreign_keys=[sender_employee_id])
+    sender_user = db.relationship("User", foreign_keys=[sender_user_id])
+
+
 class Notification(db.Model, TimestampMixin):
     __tablename__ = "notifications"
     id = db.Column(db.Integer, primary_key=True)
