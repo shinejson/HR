@@ -32,7 +32,7 @@ from models import (
     TrainingEnrolment, ExpenseCategory, ExpenseClaim, Asset, AssetAssignment,
     Ticket, TicketComment, Announcement, CompanyEvent, EventRsvp, Notification,
     NotificationPreference, NotificationDelivery, Approval, AuditLog, Setting,
-    LoginHistory, MfaTrustedDevice, DatabaseBackup,
+    LoginHistory, MfaTrustedDevice, DatabaseBackup, BirthdayWish,
     HotelInventoryItem, HotelStockMovement, HotelWorkOrder,
     HotelStoreroom, HotelStoreroomSection, MaintenanceWork, MaintenanceCategory,
     DepartmentHead,
@@ -3631,6 +3631,115 @@ def dashboard():
         "announcements": announcements, "my_leave": my_balances,
         "company": {"name": (Company.query.first().name if Company.query.first() else "Company")},
     }})
+
+
+@app.get("/api/v1/birthday-wishes")
+@login_required
+def birthday_wishes_page_data():
+    """Return the signed-in employee's birthday details, recent wishes and upcoming team birthdays."""
+    today = date.today()
+    employee = employee_of(request.user)
+    upcoming = []
+    for person in Employee.query.filter(
+            Employee.deleted_at.is_(None), Employee.status == "active", Employee.dob.isnot(None)).all():
+        try:
+            occurrence = date(today.year, person.dob.month, person.dob.day)
+        except ValueError:  # Celebrate a 29 February birthday on the last day of February in non-leap years.
+            occurrence = date(today.year, 2, 28)
+        if occurrence < today:
+            try:
+                occurrence = date(today.year + 1, person.dob.month, person.dob.day)
+            except ValueError:
+                occurrence = date(today.year + 1, 2, 28)
+        days_until = (occurrence - today).days
+        if days_until <= 30:
+            upcoming.append({
+                "employee_id": person.id,
+                "name": person.full_name,
+                "department": person.department.name if person.department else "",
+                "date": occurrence.isoformat(),
+                "date_label": occurrence.strftime("%d %b"),
+                "days_until": days_until,
+                "is_today": days_until == 0,
+            })
+    upcoming.sort(key=lambda item: (item["days_until"], item["name"].lower()))
+
+    received = []
+    own = None
+    if employee:
+        own = {
+            "employee_id": employee.id,
+            "name": employee.full_name,
+            "dob": employee.dob.isoformat() if employee.dob else None,
+            "department": employee.department.name if employee.department else "",
+        }
+        if employee.dob:
+            try:
+                next_birthday = date(today.year, employee.dob.month, employee.dob.day)
+            except ValueError:
+                next_birthday = date(today.year, 2, 28)
+            if next_birthday < today:
+                try:
+                    next_birthday = date(today.year + 1, employee.dob.month, employee.dob.day)
+                except ValueError:
+                    next_birthday = date(today.year + 1, 2, 28)
+            own["next_birthday"] = next_birthday.isoformat()
+            own["days_until"] = (next_birthday - today).days
+            own["is_today"] = (next_birthday - today).days == 0
+        wishes = BirthdayWish.query.filter_by(recipient_employee_id=employee.id).order_by(
+            BirthdayWish.created_at.desc(), BirthdayWish.id.desc()).limit(100).all()
+        received = [{
+            "id": wish.id,
+            "message": wish.message,
+            "sender_name": wish.sender.full_name if wish.sender else "A colleague",
+            "created_at": conv(wish.created_at),
+        } for wish in wishes]
+    return jsonify({"data": {"today": today.isoformat(), "employee": own,
+                              "upcoming": upcoming, "received": received}})
+
+
+@app.post("/api/v1/birthday-wishes")
+@login_required
+def send_birthday_wish():
+    sender = employee_of(request.user)
+    if not sender:
+        return error("Your account is not linked to an employee profile", 400)
+    payload = request.get_json(silent=True) or {}
+    try:
+        recipient_id = int(payload.get("recipient_employee_id"))
+    except (TypeError, ValueError):
+        return error("Choose an employee to wish", 400)
+    raw_message = payload.get("message")
+    if not isinstance(raw_message, str):
+        return error("Enter a birthday message", 400)
+    message = raw_message.strip()
+    if len(message) < 2 or len(message) > 300:
+        return error("A birthday message must be between 2 and 300 characters", 400)
+    if recipient_id == sender.id:
+        return error("You cannot send a birthday wish to yourself", 400)
+    recipient = Employee.query.filter_by(id=recipient_id, status="active").filter(
+        Employee.deleted_at.is_(None)).first()
+    if not recipient or not recipient.dob:
+        return error("That employee is unavailable for birthday wishes", 404)
+
+    today = date.today()
+    try:
+        birthday = date(today.year, recipient.dob.month, recipient.dob.day)
+    except ValueError:
+        birthday = date(today.year, 2, 28)
+    if birthday < today:
+        try:
+            birthday = date(today.year + 1, recipient.dob.month, recipient.dob.day)
+        except ValueError:
+            birthday = date(today.year + 1, 2, 28)
+    if (birthday - today).days > 30:
+        return error("Birthday wishes can be sent during the 30 days before a birthday", 409)
+
+    wish = BirthdayWish(recipient_employee_id=recipient.id, sender_employee_id=sender.id,
+                        sender_user_id=request.user.id, message=message)
+    db.session.add(wish)
+    db.session.commit()
+    return jsonify({"data": {"id": wish.id}, "message": "Birthday wish sent"}), 201
 
 
 # ---------------------------------------------------------------- hotel operations endpoints

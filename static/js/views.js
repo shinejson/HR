@@ -129,7 +129,7 @@ Views.dashboard = async function (root) {
 
     const upcoming = []
       .concat(events.map(ev => ({ icon: "calendar", title: ev.title, sub: "Event · " + fmtDateTime(ev.start_at) + (ev.location ? " · " + ev.location : ""), color: "var(--teal)", link: "announcements" })))
-      .concat((d.birthdays || []).map(b => ({ icon: "sparkle", title: b.name, sub: "Birthday · " + b.date, color: "var(--accent)", link: "employees" })))
+      .concat((d.birthdays || []).map(b => ({ icon: "sparkle", title: b.name, sub: "Birthday · " + b.date, color: "var(--accent)", link: "birthday-wishes" })))
       .concat((d.expiring_documents || []).map(x => ({ icon: "file", title: x.title, sub: "Expires " + fmtDate(x.date) + (x.employee ? " · " + x.employee : ""), color: "var(--amber)", link: "documents" })));
     const upcomingHTML = upcoming.length ? upcoming.slice(0, 6).map(u =>
       '<div class="list-row" style="cursor:pointer" onclick="go(\'' + u.link + '\')"><div class="kpi-icon" style="width:30px;height:30px;background:var(--paper-2);color:' + u.color + '">' + icon(u.icon, 14) + '</div>'
@@ -1531,3 +1531,76 @@ function openBranchForm(existing, empCount, deptCount) {
     },
   });
 }
+
+/* ============================================================ BIRTHDAY WISHES */
+Views["birthday-wishes"] = async function (root) {
+  root.innerHTML = pageHead("Birthday Wishes", "Loading celebrations…") + spinners(2);
+  try {
+    const response = await API.get("/birthday-wishes");
+    const data = response.data || {};
+    const employee = data.employee;
+    const today = data.today;
+    const ownBirthday = employee && employee.next_birthday ? {
+      date: employee.next_birthday, days_until: employee.days_until, is_today: employee.is_today,
+    } : null;
+    const isToday = !!(ownBirthday && ownBirthday.is_today);
+    const daysToBirthday = ownBirthday ? ownBirthday.days_until : null;
+    const received = data.received || [];
+    const upcoming = (data.upcoming || []).filter(person => !employee || person.employee_id !== employee.employee_id);
+
+    const heroTitle = isToday
+      ? "Happy birthday, " + (employee.name || "friend").split(" ")[0] + "!"
+      : employee && !employee.dob
+        ? "A little celebration is waiting"
+        : daysToBirthday === 1 ? "Your birthday is tomorrow!"
+          : daysToBirthday !== null ? "Your birthday is in " + daysToBirthday + " days"
+            : "Celebrate the people who make our team special";
+    const heroText = isToday
+      ? "Today is all about you. We hope your day is filled with joy, laughter and wonderful memories."
+      : employee && !employee.dob
+        ? "Your date of birth is not on your profile yet. Ask HR to add it so we can celebrate you on your special day."
+        : daysToBirthday !== null
+          ? "Your special day is " + fmtDateShort(ownBirthday.date) + ". Until then, share a kind note with a colleague celebrating soon."
+          : "Send a thoughtful birthday note to a colleague celebrating in the next 30 days.";
+
+    const wishesHTML = received.length ? received.map(wish =>
+      '<article class="birthday-wish-note"><div class="birthday-wish-avatar">' + esc((wish.sender_name || "?").slice(0, 1).toUpperCase()) + '</div>'
+      + '<div class="birthday-wish-note-content"><div class="row-between"><b>' + esc(wish.sender_name) + '</b><span class="small muted">' + esc(fmtDate(wish.created_at)) + '</span></div>'
+      + '<p>' + esc(wish.message) + '</p></div></article>').join("")
+      : '<div class="birthday-empty"><span>' + icon("heart", 20) + '</span><b>Your birthday notes will show up here</b><p>When a teammate sends you a wish, you’ll find it in this space.</p></div>';
+
+    const peopleHTML = upcoming.length ? upcoming.map(person =>
+      '<article class="birthday-person-card"><div class="birthday-person-main"><div class="birthday-person-avatar">' + esc(person.name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()) + '</div>'
+      + '<div class="birthday-person-info"><b>' + esc(person.name) + (person.is_today ? ' <span class="birthday-today-chip">Today</span>' : '') + '</b>'
+      + '<span>' + esc(person.department || "Team member") + '</span></div><div class="birthday-date"><b>' + esc(person.date_label) + '</b><span>' + (person.is_today ? "Birthday today" : person.days_until === 1 ? "Tomorrow" : "In " + person.days_until + " days") + '</span></div></div>'
+      + '<div class="birthday-send-row"><textarea class="input birthday-message-input" maxlength="300" rows="2" placeholder="Write a warm birthday wish…" aria-label="Birthday message for ' + esc(person.name) + '"></textarea>'
+      + '<button class="btn btn-accent birthday-send-btn" type="button" data-recipient="' + person.employee_id + '">' + icon("heart", 14) + ' Send wish</button></div></article>'
+    ).join("") : '<div class="birthday-empty"><span>' + icon("calendar", 20) + '</span><b>No upcoming birthdays just yet</b><p>We’ll show celebrations here when a teammate’s birthday is within 30 days.</p></div>';
+
+    root.innerHTML = pageHead("Birthday Wishes", "A little appreciation goes a long way.", "", "People & culture")
+      + '<section class="birthday-hero' + (isToday ? ' is-today' : '') + '"><div class="birthday-hero-copy"><div class="birthday-hero-kicker">' + (isToday ? '🎉 TODAY IS YOUR DAY' : '✨ CELEBRATING OUR PEOPLE') + '</div>'
+      + '<h1>' + esc(heroTitle) + '</h1><p>' + esc(heroText) + '</p>'
+      + (isToday ? '<div class="birthday-hero-pill">' + icon("heart", 14) + ' You deserve to be celebrated</div>' : '') + '</div>'
+      + '<div class="birthday-hero-art" aria-hidden="true"><div class="birthday-orbit orbit-one"></div><div class="birthday-orbit orbit-two"></div><div class="birthday-cake">🎂</div><span class="birthday-confetti confetti-one">✦</span><span class="birthday-confetti confetti-two">✧</span><span class="birthday-confetti confetti-three">✦</span></div></section>'
+      + '<div class="birthday-content-grid"><section class="card birthday-section"><div class="card-head"><div><h3>Wishes for you</h3><div class="sub">A few kind words from your colleagues</div></div><span class="birthday-count">' + received.length + '</span></div><div class="card-body birthday-wish-list">' + wishesHTML + '</div></section>'
+      + '<section class="card birthday-section"><div class="card-head"><div><h3>Coming up</h3><div class="sub">Team birthdays in the next 30 days</div></div><span class="birthday-count">' + upcoming.length + '</span></div><div class="card-body birthday-people-list">' + peopleHTML + '</div></section></div>';
+
+    root.querySelectorAll(".birthday-send-btn").forEach(button => {
+      button.onclick = async () => {
+        const card = button.closest(".birthday-person-card");
+        const input = card && card.querySelector(".birthday-message-input");
+        const message = input ? input.value.trim() : "";
+        if (message.length < 2) { toast("Write a short birthday message first", "info"); if (input) input.focus(); return; }
+        button.disabled = true;
+        try {
+          await API.post("/birthday-wishes", { recipient_employee_id: Number(button.dataset.recipient), message });
+          toast("Your birthday wish has been sent", "success");
+          input.value = "";
+          button.innerHTML = icon("check", 14) + " Sent";
+        } catch (e) { handleErr(e); button.disabled = false; }
+      };
+    });
+  } catch (e) {
+    root.innerHTML = pageHead("Birthday Wishes", "Could not load celebrations") + emptyState("Something went wrong", e.message, "alert");
+  }
+};

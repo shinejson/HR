@@ -5,6 +5,7 @@ const NAV = [
       { id: "dashboard", label: "Overview", icon: "dashboard" },
       { id: "approvals", label: "Approvals", icon: "inbox", roles: ["super_admin", "hr_admin", "hr_officer", "manager", "payroll"] },
       { id: "profile", label: "My Profile", icon: "user" },
+      { id: "birthday-wishes", label: "Birthday Wishes", icon: "heart" },
       { id: "notifications", label: "Notifications", icon: "bell" },
     ],
   },
@@ -107,6 +108,7 @@ const PAGES = {
   assets: "Assets", helpdesk: "Helpdesk", announcements: "Announcements & Events", operations: "Operations",
   reports: "Report centre", admin: "Administration", profile: "My Profile", settings: "Settings", notifications: "Notifications",
   backups: "Backups & Recovery", shifts: "Shift Management", roster: "Shift Roster",
+  "birthday-wishes": "Birthday Wishes",
 };
 
 function currentRole() { return Store.role(); }
